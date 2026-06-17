@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Varma Hardware Enterprises</title>
+  <rect width="64" height="64" fill="#fffdf7"/>
+  <rect x="6" y="6" width="52" height="52" fill="#ffffff" stroke="#111111" stroke-width="4"/>
+  <path fill="#080b3f" d="M19 42h26v6H19z"/>
+  <path fill="#6f4a2f" d="M24 18h17l6 6-6 6H24l-6-6z"/>
+  <path fill="#111111" d="M17 31h8l18 18-5 5-18-18h-3z"/>
+  <path fill="#ffffff" d="M27 22h12l2 2-2 2H27l-2-2z"/>
+</svg>
