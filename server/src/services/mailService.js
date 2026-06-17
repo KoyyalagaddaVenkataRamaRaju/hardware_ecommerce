@@ -18,17 +18,31 @@ function createTransporter(options = {}) {
   })
 }
 
-function isGmailSmtp() {
-  return env.smtpHost?.toLowerCase() === 'smtp.gmail.com'
-}
-
 function isConnectionTimeout(error) {
   return error.code === 'ETIMEDOUT' || error.code === 'ESOCKET'
 }
 
-function gmailSslFallback() {
-  if (!isGmailSmtp() || env.smtpPort === 465) return null
-  return { port: 465, secure: true, requireTLS: false }
+function addTransportCandidate(candidates, candidate) {
+  const exists = candidates.some((item) => (
+    item.port === candidate.port &&
+    item.secure === candidate.secure &&
+    item.requireTLS === candidate.requireTLS
+  ))
+
+  if (!exists) candidates.push(candidate)
+}
+
+function transportCandidates() {
+  const candidates = []
+  addTransportCandidate(candidates, {
+    port: env.smtpPort,
+    secure: env.smtpSecure,
+    requireTLS: env.smtpRequireTls,
+  })
+  addTransportCandidate(candidates, { port: 465, secure: true, requireTLS: false, fallback: true })
+  addTransportCandidate(candidates, { port: 587, secure: false, requireTLS: true, fallback: true })
+  addTransportCandidate(candidates, { port: 2525, secure: false, requireTLS: false, fallback: true })
+  return candidates
 }
 
 function testPort(host, port, timeout = 10000) {
@@ -135,50 +149,47 @@ export function getMailConfigStatus() {
 
 export async function verifyMailConnection() {
   requireMailConfig()
+  const attempts = []
 
-  try {
-    await createTransporter().verify()
-    return { ok: true, transport: { port: env.smtpPort, secure: env.smtpSecure, requireTLS: env.smtpRequireTls } }
-  } catch (error) {
-    const fallback = isConnectionTimeout(error) ? gmailSslFallback() : null
-    if (fallback) {
-      try {
-        await createTransporter(fallback).verify()
-        return { ok: true, transport: fallback, fallback: true }
-      } catch (fallbackError) {
-        console.error('Email verify fallback failed:', {
-          code: fallbackError.code,
-          command: fallbackError.command,
-          response: fallbackError.response,
-          message: fallbackError.message,
-        })
-      }
+  for (const candidate of transportCandidates()) {
+    try {
+      await createTransporter(candidate).verify()
+      return { ok: true, transport: candidate }
+    } catch (error) {
+      attempts.push({
+        port: candidate.port,
+        secure: candidate.secure,
+        requireTLS: candidate.requireTLS,
+        code: error.code,
+        command: error.command,
+        response: error.response,
+        message: error.message,
+      })
+
+      if (!isConnectionTimeout(error)) break
     }
-
-    console.error('Email verify failed:', {
-      code: error.code,
-      command: error.command,
-      response: error.response,
-      message: error.message,
-    })
-
-    const hint = getSmtpFailureMessage(error)
-    const mailError = new Error(`Email service login failed. ${hint}`)
-    mailError.statusCode = 502
-    mailError.code = 'MAIL_VERIFY_FAILED'
-    mailError.publicMessage = mailError.message
-    mailError.details = {
-      smtpCode: error.code,
-      smtpCommand: error.command,
-      hint,
-    }
-    throw mailError
   }
+
+  const lastError = attempts.at(-1) || {}
+  console.error('Email verify failed:', { attempts })
+
+  const hint = getSmtpFailureMessage(lastError)
+  const mailError = new Error(`Email service login failed. ${hint}`)
+  mailError.statusCode = 502
+  mailError.code = 'MAIL_VERIFY_FAILED'
+  mailError.publicMessage = mailError.message
+  mailError.details = {
+    smtpCode: lastError.code,
+    smtpCommand: lastError.command,
+    attempts,
+    hint,
+  }
+  throw mailError
 }
 
 export async function checkMailPorts() {
   const host = env.smtpHost || 'smtp.gmail.com'
-  const ports = Array.from(new Set([env.smtpPort, 465, 587].filter(Boolean)))
+  const ports = Array.from(new Set([env.smtpPort, 465, 587, 2525].filter(Boolean)))
   const checks = await Promise.all(ports.map((port) => testPort(host, port)))
 
   return {
@@ -197,43 +208,41 @@ export async function sendMail({ to, subject, html }) {
     text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     html,
   }
+  const attempts = []
 
-  try {
-    return await createTransporter().sendMail(message)
-  } catch (error) {
-    const fallback = isConnectionTimeout(error) ? gmailSslFallback() : null
-    if (fallback) {
-      try {
-        return await createTransporter(fallback).sendMail(message)
-      } catch (fallbackError) {
-        console.error('Email send fallback failed:', {
-          code: fallbackError.code,
-          command: fallbackError.command,
-          response: fallbackError.response,
-          message: fallbackError.message,
-        })
-      }
+  for (const candidate of transportCandidates()) {
+    try {
+      return await createTransporter(candidate).sendMail(message)
+    } catch (error) {
+      attempts.push({
+        port: candidate.port,
+        secure: candidate.secure,
+        requireTLS: candidate.requireTLS,
+        code: error.code,
+        command: error.command,
+        response: error.response,
+        message: error.message,
+      })
+
+      if (!isConnectionTimeout(error)) break
     }
-
-    console.error('Email send failed:', {
-      code: error.code,
-      command: error.command,
-      response: error.response,
-      message: error.message,
-    })
-
-    const hint = getSmtpFailureMessage(error)
-    const mailError = new Error(`Email service could not send the message. ${hint}`)
-    mailError.statusCode = 502
-    mailError.code = 'MAIL_SEND_FAILED'
-    mailError.publicMessage = mailError.message
-    mailError.details = {
-      smtpCode: error.code,
-      smtpCommand: error.command,
-      hint,
-    }
-    throw mailError
   }
+
+  const lastError = attempts.at(-1) || {}
+  console.error('Email send failed:', { attempts })
+
+  const hint = getSmtpFailureMessage(lastError)
+  const mailError = new Error(`Email service could not send the message. ${hint}`)
+  mailError.statusCode = 502
+  mailError.code = 'MAIL_SEND_FAILED'
+  mailError.publicMessage = mailError.message
+  mailError.details = {
+    smtpCode: lastError.code,
+    smtpCommand: lastError.command,
+    attempts,
+    hint,
+  }
+  throw mailError
 }
 
 export async function sendOtpEmail(email, code, purpose = 'verification') {

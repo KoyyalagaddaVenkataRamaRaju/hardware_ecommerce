@@ -39,8 +39,14 @@ export const sendOtp = asyncHandler(async (req, res) => {
 
   try {
     await sendOtpEmail(email, code, purpose)
+    otp.sentAt = new Date()
+    otp.sendFailedAt = undefined
+    otp.sendError = undefined
+    await otp.save()
   } catch (error) {
-    await Otp.findByIdAndDelete(otp._id)
+    otp.sendFailedAt = new Date()
+    otp.sendError = error.publicMessage || error.message
+    await otp.save()
     throw error
   }
 
@@ -61,6 +67,7 @@ export const verifyOtp = asyncHandler(async (req, res) => {
     email,
     code,
     purpose,
+    sentAt: { $exists: true },
     verifiedAt: { $exists: false },
     expiresAt: { $gt: new Date() },
   }).sort({ createdAt: -1 })

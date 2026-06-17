@@ -41,7 +41,7 @@ npm run dev
 
 Update `server/.env` with MongoDB, `JWT_SECRET`, Razorpay, and mail credentials. On deployment platforms, set these in the service environment, not in a committed file. Use a long random value for `JWT_SECRET`. `CLIENT_URL` can contain multiple comma-separated frontend origins, for example your local URL and your Vercel URL.
 
-For deployed OTP email on Render, configure SMTP credentials in Render environment variables. The server uses Nodemailer only and supports either `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` or the common aliases `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`.
+For deployed OTP email on Render, configure SMTP credentials in Render environment variables. The server uses Nodemailer only and supports either `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` or the common aliases `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`. If Gmail SMTP times out from Render, use an SMTP host/relay that accepts connections from Render on `587`, `465`, or `2525`; the app checks those ports at `/api/health/mail/ports`.
 
 For Gmail, use an app password, keep `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, and set `MAIL_FROM` to the same Gmail account or a verified alias. Check `/api/health/mail/verify` after deploying to confirm SMTP login.
 

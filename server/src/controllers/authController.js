@@ -61,8 +61,14 @@ async function createOtp({ email, purpose }) {
 
   try {
     await sendOtpEmail(email, code, purpose)
+    otp.sentAt = new Date()
+    otp.sendFailedAt = undefined
+    otp.sendError = undefined
+    await otp.save()
   } catch (error) {
-    await Otp.findByIdAndDelete(otp._id)
+    otp.sendFailedAt = new Date()
+    otp.sendError = error.publicMessage || error.message
+    await otp.save()
     throw error
   }
 
@@ -74,6 +80,7 @@ async function getValidOtp({ channel, code, email, phone, purpose }) {
     channel,
     code: normalizedOtp(code),
     purpose,
+    sentAt: { $exists: true },
     verifiedAt: { $exists: false },
     expiresAt: { $gt: new Date() },
   }
